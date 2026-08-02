@@ -66,6 +66,7 @@ class CuentaResponse(BaseModel):
 class TarjetaResponse(BaseModel):
     Id: int
     Numero: str
+    NIP: Optional[str] = None
     FechaExpiracion: datetime
     Estado: EstadoTarjeta
     CuentaId: int

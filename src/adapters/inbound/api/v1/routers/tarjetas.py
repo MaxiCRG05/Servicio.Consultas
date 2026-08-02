@@ -61,23 +61,34 @@ def obtener_tarjeta(tarjeta_id: int, service: TarjetaService = Depends(get_servi
 @router.get("/cuenta/{cuenta_id}", response_model=List[TarjetaResponse])
 def listar_tarjetas_por_cuenta(
     cuenta_id: int,
-    service: TarjetaService = Depends(get_service)
+    db: Session = Depends(get_db)
 ):
-    try:
-        tarjetas = service.obtener_por_cuenta(cuenta_id)
-        return [
-            TarjetaResponse(
-                Id=t.id,
-                Numero=t.numero,
-                FechaExpiracion=t.fecha_expiracion,
-                Estado=t.estado,
-                CuentaId=t.cuenta_id,
-                FechaCreacion=t.fecha_creacion,
-                FechaActualizacion=t.fecha_actualizacion
-            ) for t in tarjetas
-        ]
-    except CuentaNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    auth_client = AuthClient()
+    cuenta_repo = CuentaSQLRepository(db)
+    cuenta = cuenta_repo.get_by_id(cuenta_id)
+    if not cuenta:
+        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
+    
+    tarjeta_repo = TarjetaSQLRepository(db, auth_client)
+    tarjetas = tarjeta_repo.get_by_cuenta(cuenta_id)
+    
+    result = []
+    for t in tarjetas:
+        numero_desencriptado = auth_client.desencriptar(t.numero) if t.numero else None
+        nip_desencriptado = auth_client.desencriptar(t.nip) if t.nip else None
+        
+        result.append(TarjetaResponse(
+            Id=t.id,
+            Numero=numero_desencriptado,
+            NIP=nip_desencriptado, 
+            FechaExpiracion=t.fecha_expiracion,
+            Estado=t.estado,
+            CuentaId=t.cuenta_id,
+            FechaCreacion=t.fecha_creacion,
+            FechaActualizacion=t.fecha_actualizacion
+        ))
+    
+    return result
 
 @router.post("/", response_model=TarjetaResponse, status_code=status.HTTP_201_CREATED)
 def crear_tarjeta(
