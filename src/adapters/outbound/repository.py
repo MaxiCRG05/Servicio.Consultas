@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 from decimal import Decimal
 
+from src.adapters.outbound.auth_client import AuthClient
 from src.application.interfaces import (
     UsuarioRepositoryPort, CuentaRepositoryPort, TransaccionRepositoryPort,
     DepositoRepositoryPort, RetiroRepositoryPort, TransferenciaRepositoryPort
@@ -14,7 +15,7 @@ from src.domain.transacciones.entities import Transaccion, Deposito, Retiro, Tra
 from src.domain.common.enums import EstadoCuenta, EstadoTarjeta, TipoTransaccion, TipoRetiro, MetodoDeposito
 from .models import (
     UsuarioModel, CuentaModel, TarjetaModel, TransaccionModel,
-    DepositoModel, RetiroModel, TransferenciaModel, TokenModel
+    DepositoModel, RetiroModel, TransferenciaModel, TokenModel, RetiroSinTarjetaModel
 )
 
 class UsuarioSQLRepository(UsuarioRepositoryPort):
@@ -111,7 +112,6 @@ class UsuarioSQLRepository(UsuarioRepositoryPort):
             return None
         return self._to_entity(model)
 
-    @staticmethod
     def _to_entity(self, model: UsuarioModel) -> Usuario:
         codigo = None
         if model.CodigoRetiro and self.auth_client:
@@ -407,7 +407,6 @@ class TransferenciaSQLRepository(TransferenciaRepositoryPort):
             transaccion_destino_id=db_model.TransaccionDestinoId
         )
 
-from src.adapters.outbound.auth_client import AuthClient
 
 class TarjetaSQLRepository:
     def __init__(self, session: Session, auth_client: AuthClient):
@@ -531,3 +530,42 @@ class TokenSQLRepository:
             dispositivo=model.Dispositivo,
             usuario_id=model.UsuarioId
         )
+
+class RetiroSinTarjetaSQLRepository:
+    def __init__(self, session: Session, auth_client: AuthClient):
+        self.session = session
+        self.auth_client = auth_client
+
+    def create(self, solicitud) -> RetiroSinTarjetaModel:
+        codigo_encriptado = self.auth_client.encriptar(solicitud.codigo)
+        db_model = RetiroSinTarjetaModel(
+            Codigo=codigo_encriptado,
+            UsuarioId=solicitud.usuario_id,
+            CuentaId=solicitud.cuenta_id,
+            MontoCantidad=solicitud.monto_cantidad,
+            MontoMoneda=solicitud.monto_moneda,
+            FechaExpiracion=solicitud.fecha_expiracion
+        )
+        self.session.add(db_model)
+        self.session.commit()
+        self.session.refresh(db_model)
+        return db_model
+
+    def get_by_codigo(self, codigo: str) -> Optional[RetiroSinTarjetaModel]:
+        codigo_encriptado = self.auth_client.encriptar(codigo)
+        ahora = datetime.utcnow()
+        return self.session.query(RetiroSinTarjetaModel).filter(
+            RetiroSinTarjetaModel.Codigo == codigo_encriptado,
+            RetiroSinTarjetaModel.Usado == False,
+            RetiroSinTarjetaModel.FechaExpiracion > ahora
+        ).first()
+
+    def marcar_usado(self, solicitud_id: int, transaccion_id: int) -> None:
+        db_model = self.session.query(RetiroSinTarjetaModel).filter_by(Id=solicitud_id).first()
+        if db_model:
+            db_model.Usado = True
+            db_model.TransaccionId = transaccion_id
+            self.session.commit()
+
+    def get_by_id(self, solicitud_id: int) -> Optional[RetiroSinTarjetaModel]:
+        return self.session.query(RetiroSinTarjetaModel).filter_by(Id=solicitud_id).first()

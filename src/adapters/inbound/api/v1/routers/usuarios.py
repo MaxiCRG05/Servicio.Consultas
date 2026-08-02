@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from typing import List
+import random
+from sqlalchemy.exc import IntegrityError
 from src.adapters.outbound.database import get_db
 from src.adapters.outbound.repository import UsuarioSQLRepository
 from src.adapters.outbound.auth_client import AuthClient
@@ -103,6 +105,33 @@ def obtener_usuario_por_codigo(
         )
     except UsuarioNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+@router.post("/{usuario_id}/generar-codigo-retiro", response_model=dict)
+def generar_codigo_retiro(usuario_id: int, db: Session = Depends(get_db)):
+    auth_client = AuthClient()
+    repo = UsuarioSQLRepository(db, auth_client)
+    
+    usuario = repo.get_by_id(usuario_id)
+    if not usuario:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    
+    codigo = None
+    for _ in range(10):
+        codigo = ''.join(random.choices('0123456789', k=8))
+        try:
+            repo.update(usuario_id, {"codigo_retiro": codigo})
+            break
+        except IntegrityError:
+            db.rollback()
+            continue
+    else:
+        raise HTTPException(status_code=500, detail="No se pudo generar un código único")
+    
+    return {
+        "exito": True,
+        "mensaje": "Código de retiro generado exitosamente",
+        "codigo": codigo
+    }
 
 @router.get("/buscar/", response_model=List[UsuarioResponse])
 def buscar_usuarios(

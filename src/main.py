@@ -6,6 +6,7 @@ from src.adapters.inbound.api.v1.routers.tarjetas import router as tarjetas_rout
 from src.adapters.inbound.api.v1.routers.tokens import router as tokens_router
 from src.adapters.inbound.api.v1.routers.consultas import router as consultas_router
 from src.adapters.inbound.api.v1.routers.tarjetas import router as tarjetas_router
+from src.adapters.inbound.api.v1.routers.retiro_sin_tarjeta import router as retiro_sin_tarjeta_router
 
 app = FastAPI(title="Servicio de Consultas", version="1.0.0")
 
@@ -16,6 +17,7 @@ app.include_router(tarjetas_router, prefix="/api/v1")
 app.include_router(tokens_router, prefix="/api/v1")
 app.include_router(consultas_router, prefix="/api/v1")
 app.include_router(tarjetas_router, prefix="/api/v1")
+app.include_router(retiro_sin_tarjeta_router, prefix="/api/v1")
 
 @app.get("/health")
 def health_check():

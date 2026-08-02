@@ -376,3 +376,94 @@ class TokenService:
         if not token:
             raise TokenInvalidoError("Token no encontrado")
         self.token_repo.update(token.id, {"revocado": True})
+
+import random
+from datetime import datetime, timedelta
+from decimal import Decimal
+from src.adapters.outbound.auth_client import AuthClient
+from src.adapters.outbound.repository import RetiroSinTarjetaSQLRepository
+from src.domain.usuarios.exceptions import UsuarioNotFoundError
+from src.domain.cuentas.exceptions import CuentaNotFoundError
+
+class RetiroSinTarjetaService:
+    def __init__(
+        self,
+        solicitud_repo: RetiroSinTarjetaSQLRepository,
+        usuario_repo: UsuarioRepositoryPort,
+        cuenta_repo: CuentaRepositoryPort,
+        transaccion_repo: TransaccionRepositoryPort,
+        retiro_repo: RetiroRepositoryPort
+    ):
+        self.solicitud_repo = solicitud_repo
+        self.usuario_repo = usuario_repo
+        self.cuenta_repo = cuenta_repo
+        self.transaccion_repo = transaccion_repo
+        self.retiro_repo = retiro_repo
+
+    def generar_solicitud(
+        self,
+        usuario_id: int,
+        cuenta_id: int,
+        monto: Decimal,
+        moneda: str = "MXN"
+    ) -> tuple[str, int]:
+        usuario = self.usuario_repo.get_by_id(usuario_id)
+        if not usuario:
+            raise UsuarioNotFoundError(f"Usuario {usuario_id} no existe")
+
+        cuenta = self.cuenta_repo.get_by_id(cuenta_id)
+        if not cuenta:
+            raise CuentaNotFoundError(f"Cuenta {cuenta_id} no existe")
+        if cuenta.usuario_id != usuario_id:
+            raise ValueError("La cuenta no pertenece al usuario")
+
+        codigo = ''.join(random.choices('0123456789', k=8))
+        expiracion = datetime.utcnow() + timedelta(minutes=15)
+
+        solicitud_data = type('Solicitud', (), {})()
+        solicitud_data.codigo = codigo
+        solicitud_data.usuario_id = usuario_id
+        solicitud_data.cuenta_id = cuenta_id
+        solicitud_data.monto_cantidad = monto
+        solicitud_data.monto_moneda = moneda
+        solicitud_data.fecha_expiracion = expiracion
+
+        solicitud_model = self.solicitud_repo.create(solicitud_data)
+        return codigo, solicitud_model.Id
+
+    def validar_codigo(self, codigo: str) -> dict:
+        solicitud = self.solicitud_repo.get_by_codigo(codigo)
+        if not solicitud:
+            return None
+        usuario = self.usuario_repo.get_by_id(solicitud.UsuarioId)
+        return {
+            "solicitudId": solicitud.Id,
+            "usuarioId": usuario.id,
+            "nombres": usuario.nombres,
+            "apellidoPaterno": usuario.primer_apellido,
+            "apellidoMaterno": usuario.segundo_apellido,
+            "cuentaId": solicitud.CuentaId,
+            "monto": solicitud.MontoCantidad,
+            "moneda": solicitud.MontoMoneda
+        }
+
+    def ejecutar_retiro(self, solicitud_id: int) -> Transaccion:
+        solicitud = self.solicitud_repo.get_by_id(solicitud_id)
+        if not solicitud or solicitud.Usado:
+            raise ValueError("Solicitud no válida o ya usada")
+
+        cuenta_service = CuentaService(
+            self.cuenta_repo,
+            self.transaccion_repo,
+            None,  
+            self.retiro_repo,
+            None   
+        )
+        transaccion = cuenta_service.crear_retiro(
+            cuenta_id=solicitud.CuentaId,
+            monto=solicitud.MontoCantidad,
+            tipo=TipoRetiro.SinTarjeta,
+            moneda=solicitud.MontoMoneda
+        )
+        self.solicitud_repo.marcar_usado(solicitud_id, transaccion.id)
+        return transaccion

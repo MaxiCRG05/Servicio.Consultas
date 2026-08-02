@@ -22,7 +22,7 @@ class UsuarioModel(Base):
 
     cuentas = relationship("CuentaModel", back_populates="usuario", cascade="all, delete-orphan")
     tokens = relationship("TokenModel", back_populates="usuario")
-
+    retiros_sin_tarjeta = relationship("RetiroSinTarjetaModel", back_populates="usuario", cascade="all, delete-orphan")
 
 class CuentaModel(Base):
     __tablename__ = "Cuentas"
@@ -40,7 +40,6 @@ class CuentaModel(Base):
     tarjetas = relationship("TarjetaModel", back_populates="cuenta")
     transacciones = relationship("TransaccionModel", back_populates="cuenta")
 
-
 class TarjetaModel(Base):
     __tablename__ = "Tarjetas"
 
@@ -54,7 +53,6 @@ class TarjetaModel(Base):
     FechaActualizacion = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 
     cuenta = relationship("CuentaModel", back_populates="tarjetas")
-
 
 class TransaccionModel(Base):
     __tablename__ = "Transacciones"
@@ -91,7 +89,6 @@ class DepositoModel(Base):
 
     transaccion = relationship("TransaccionModel", back_populates="deposito")
 
-
 class RetiroModel(Base):
     __tablename__ = "Retiros"
 
@@ -120,7 +117,6 @@ class TransferenciaModel(Base):
         back_populates="transferencia_destino"
     )
 
-
 class TokenModel(Base):
     __tablename__ = "Tokens"
     
@@ -134,3 +130,21 @@ class TokenModel(Base):
     UsuarioId = Column(Integer, ForeignKey("Usuarios.Id"), nullable=False)
 
     usuario = relationship("UsuarioModel", back_populates="tokens")
+
+class RetiroSinTarjetaModel(Base):
+    __tablename__ = "RetirosSinTarjeta"
+
+    Id = Column(Integer, primary_key=True, autoincrement=True)
+    Codigo = Column(String(255), unique=True, nullable=False, index=True)
+    UsuarioId = Column(Integer, ForeignKey("Usuarios.Id"), nullable=False)
+    CuentaId = Column(Integer, ForeignKey("Cuentas.Id"), nullable=False)
+    MontoCantidad = Column(Numeric(18, 4), nullable=False)
+    MontoMoneda = Column(String(10), nullable=False, default="MXN")
+    FechaCreacion = Column(DateTime, nullable=False, server_default=func.now())
+    FechaExpiracion = Column(DateTime, nullable=False)
+    Usado = Column(Boolean, nullable=False, default=False)
+    TransaccionId = Column(Integer, ForeignKey("Transacciones.Id"), nullable=True)
+
+    usuario = relationship("UsuarioModel", back_populates="retiros_sin_tarjeta")
+    cuenta = relationship("CuentaModel")
+    transaccion = relationship("TransaccionModel")
